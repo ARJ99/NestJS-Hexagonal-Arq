@@ -1,8 +1,9 @@
 import { Product } from '../entities/product.js';
+import { Sku } from '../value-objects/sku.js';
 
 /**
  * The driven port: what the application *needs* from persistence,
- * stated in application language. Infrastructure implements this;
+ * stated in domain language. Infrastructure implements this;
  * the application never imports infrastructure.
  *
  * Abstract class instead of interface: Nest's DI container needs a
@@ -11,6 +12,7 @@ import { Product } from '../entities/product.js';
  */
 export abstract class ProductRepository {
   abstract findById(id: string): Promise<Product | null>;
+  abstract findBySku(sku: Sku): Promise<Product | null>;
   abstract findAll(): Promise<Product[]>;
   abstract save(product: Product): Promise<void>;
   abstract delete(id: string): Promise<void>;

@@ -1,7 +1,7 @@
 export class PriceFloorViolationError extends Error {
-  constructor(salePrice: number, costPrice: number) {
+  constructor(salePriceCents: number, costPriceCents: number) {
     super(
-      `Sale price ${salePrice} cannot go below the cost price ${costPrice}.`,
+      `Sale price ${salePriceCents} cents cannot go below the cost price ${costPriceCents} cents.`,
     );
     this.name = 'PriceFloorViolationError';
   }

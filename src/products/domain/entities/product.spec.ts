@@ -1,57 +1,52 @@
+import { Money } from '../../../shared/domain/value-objects/money.js';
+import { InvalidProductNameError } from '../errors/invalid-product-name.error.js';
+import { PriceFloorViolationError } from '../errors/price-floor-violation.error.js';
+import { Sku } from '../value-objects/sku.js';
 import { Product } from './product.js';
 
+function makeProduct(overrides: Partial<{ costPriceCents: number; salePriceCents: number; name: string }> = {}): Product {
+  return new Product({
+    id: 'p1',
+    sku: new Sku('COF-001'),
+    name: overrides.name ?? 'Coffee beans',
+    costPrice: Money.fromCents(overrides.costPriceCents ?? 800),
+    salePrice: Money.fromCents(overrides.salePriceCents ?? 1200),
+  });
+}
+
 describe('Product', () => {
-  describe('creation', () => {
-    it('is created when the sale price is not below the cost price', () => {
-      const product = new Product({
-        id: 'p1',
-        name: 'Coffee beans',
-        costPrice: 8,
-        salePrice: 12,
-      });
-
-      expect(product.id).toBe('p1');
-      expect(product.name).toBe('Coffee beans');
-      expect(product.costPrice).toBe(8);
-      expect(product.salePrice).toBe(12);
-    });
-
-    it('refuses to be created with a sale price below the cost price', () => {
-      expect(
-        () =>
-          new Product({
-            id: 'p1',
-            name: 'Coffee beans',
-            costPrice: 10,
-            salePrice: 5,
-          }),
-      ).toThrow(/sale price/i);
-    });
+  it('refuses a sale price below the cost price (Price Floor)', () => {
+    expect(() =>
+      makeProduct({ costPriceCents: 1000, salePriceCents: 500 }),
+    ).toThrow(PriceFloorViolationError);
   });
 
-  describe('changePrice', () => {
-    let product: Product;
+  it('allows a sale price equal to the cost price', () => {
+    const product = makeProduct({ costPriceCents: 1000, salePriceCents: 1000 });
+    expect(product.salePrice.cents).toBe(1000);
+  });
 
-    beforeEach(() => {
-      product = new Product({
-        id: 'p1',
-        name: 'Coffee beans',
-        costPrice: 8,
-        salePrice: 12,
-      });
-    });
+  it('refuses a price change below the cost price', () => {
+    const product = makeProduct({ costPriceCents: 800, salePriceCents: 1200 });
+    expect(() => product.changePrice(Money.fromCents(700))).toThrow(
+      PriceFloorViolationError,
+    );
+    expect(product.salePrice.cents).toBe(1200);
+  });
 
-    it('accepts a new sale price at or above the cost price', () => {
-      product.changePrice(15);
-      expect(product.salePrice).toBe(15);
+  it('changes the sale price when it stays above the Price Floor', () => {
+    const product = makeProduct({ costPriceCents: 800, salePriceCents: 1200 });
+    product.changePrice(Money.fromCents(1500));
+    expect(product.salePrice.cents).toBe(1500);
+  });
 
-      product.changePrice(8); // exactly the cost price is allowed
-      expect(product.salePrice).toBe(8);
-    });
+  it('trims the name and refuses an empty one', () => {
+    expect(makeProduct({ name: '  Tea ' }).name).toBe('Tea');
+    expect(() => makeProduct({ name: '   ' })).toThrow(InvalidProductNameError);
+  });
 
-    it('refuses a new sale price below the cost price', () => {
-      expect(() => product.changePrice(7)).toThrow(/sale price/i);
-      expect(product.salePrice).toBe(12); // unchanged
-    });
+  it('keeps its SKU value object', () => {
+    const product = makeProduct();
+    expect(product.sku.value).toBe('COF-001');
   });
 });

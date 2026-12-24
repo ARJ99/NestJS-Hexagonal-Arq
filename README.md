@@ -1,427 +1,347 @@
 # Building a Hexagonal + DDD NestJS Project From Scratch
 
-A step-by-step walkthrough of how this project was built, in the exact order you'd
-build a new one. Each step shows the file path, the essential code, and — most
-importantly — **how it hooks into the other files**.
+A learning vehicle for hexagonal architecture and Domain-Driven Design in
+NestJS: a small product catalog and ordering app whose business rules live in a
+framework-independent domain layer, persisted through **Prisma ORM on Neon
+PostgreSQL**, behind repository ports you can swap for in-memory adapters.
 
 > The golden rule that explains the whole order: **dependencies point inward**.
-> You build inside-out: domain first (depends on nothing), then application
-> (depends on domain), then infrastructure and presentation (depend on both),
-> and finally the wiring that connects them.
+> You build inside-out: shared kernel and domain first (they depend on nothing
+> outside), then application (depends on domain), then infrastructure and
+> presentation (depend on both), and finally the wiring that connects them.
+
+Domain vocabulary lives in [GLOSSARY.md](GLOSSARY.md). The three decisions worth
+remembering are in [docs/adr/](docs/adr/).
+
+---
 
 ## 0. The map you are building toward
 
 ```
 src/
-├── main.ts                                  ← bootstrap (last thing you touch)
-├── app.module.ts                            ← root module: imports feature modules
-└── products/                                ← one folder per feature (bounded context)
-    ├── products.module.ts                   ← the wiring: binds port → adapter
-    ├── domain/                              ← THE INSIDE. No Nest imports. Ever.
-    │   ├── entities/product.ts              ← the thing + its invariants
-    │   ├── errors/                          ← domain vocabulary for failure
-    │   ├── repositories/product.repository.ts  ← THE PORT (abstract class)
-    │   ├── value-objects/                   ← (empty for now: Money would live here)
-    │   └── services/                        ← (empty: logic spanning several entities)
-    ├── application/                         ← orchestration. Nest's @Injectable only.
-    │   ├── use-case/create-product.use-case.ts (+ get, list, change, delete)
-    │   └── dto/                             ← commands (input shapes) for use cases
-    ├── infrastructure/                      ← ADAPTERS. Knows the outside world.
-    │   └── adapters/secondary/in-memory-product.repository.ts
-    └── presentation/                        ← HTTP in Nest's dialect
-        ├── controllers/products.controller.ts
-        ├── controllers/products-exception.filter.ts
-        ├── dto/create-product.dto.ts (+ change-price.dto.ts)
-        └── product.response.ts              ← domain entity → JSON shape
+├── main.ts                                     ← bootstrap (last thing you touch)
+├── app.module.ts                               ← config + root module
+├── generated/prisma/                           ← Prisma Client (gitignored; pnpm db:generate)
+│
+├── shared/                                     ← shared kernel: what both modules need
+│   ├── domain/
+│   │   ├── errors/                             ← InvalidMoneyError, InvalidQuantityError
+│   │   └── value-objects/                      ← Money, Quantity
+│   └── infrastructure/
+│       ├── config/env.validation.ts            ← typed, validated environment
+│       └── prisma/                             ← PrismaModule + PrismaService (one client)
+│
+├── products/                                   ← feature module: the catalog
+│   ├── products.module.ts                      ← the wiring: binds ProductRepository port
+│   ├── domain/                                 ← THE INSIDE. No Nest imports. Ever.
+│   │   ├── entities/product.ts                 ← Product + Price Floor invariant
+│   │   ├── value-objects/sku.ts                ← Sku (unique business code)
+│   │   ├── errors/                             ← domain vocabulary for failure
+│   │   └── repositories/product.repository.ts  ← THE PORT (abstract class)
+│   ├── application/
+│   │   └── use-case/                           ← create, get, list, change-price, delete
+│   └── infrastructure/
+│       └── adapters/
+│           ├── primary/http/                   ← DRIVING adapter: controller, DTOs, mapper, filter
+│           └── secondary/                      ← DRIVEN adapters: in-memory + prisma/
+│               └── prisma/                     ← PrismaProductRepository + ProductRow mapper
+│
+└── orders/                                     ← feature module: ordering
+    ├── orders.module.ts
+    ├── domain/
+    │   ├── entities/order.ts                   ← Order aggregate root + OrderStatus
+    │   ├── entities/order-line.ts              ← OrderLine entity (inside the aggregate)
+    │   ├── services/                           ← DiscountPolicy + BulkDiscountPolicy
+    │   ├── errors/
+    │   └── repositories/order.repository.ts    ← OrderRepository port
+    ├── application/
+    │   └── use-case/                           ← create, add/remove line, place, cancel, get, list
+    └── infrastructure/
+        └── adapters/
+            ├── primary/http/                   ← OrdersController, DTOs, mapper, filter
+            └── secondary/                      ← InMemoryOrderRepository + prisma/
 ```
 
 Arrows of import (the dependency rule made concrete):
 
 - `domain/*` imports **nothing** from other layers, and never `@nestjs/*`
-- `application/*` imports `domain/*` only
-- `infrastructure/*` imports `domain/*` and `application/*` (to *implement* the port)
-- `presentation/*` imports `application/*` and `domain/*` (to *call* use cases, *map* errors)
-- only `products.module.ts` mentions both sides at once — that's where they meet
+- `application/*` imports `domain/*` (and the shared kernel) only
+- `infrastructure/*` imports `domain/*` and `application/*` (to *implement* ports)
+- `primary/http/*` imports `application/*` and `domain/*` (to *call* use cases, *map* errors)
+- only `*.module.ts` mentions both a port and its adapters — that's where they meet
+- `orders` reads products only through the `ProductRepository` port exported by `ProductsModule`
+
+### Which DDD building block lives where
+
+| Building block | Folder | In this repo |
+|---|---|---|
+| Value Object | `<module>/domain/value-objects/` | `Money`, `Quantity` (shared), `Sku` (products) |
+| Entity | `<module>/domain/entities/` | `Product`, `OrderLine` |
+| Aggregate root | `<module>/domain/entities/` | `Order` (guards all changes to itself and its lines) |
+| Domain service | `<module>/domain/services/` | `BulkDiscountPolicy` (needs the whole set of lines) |
+| Domain error | `<module>/domain/errors/` | `PriceFloorViolationError`, `InvalidOrderStateError`, … |
+| Repository port | `<module>/domain/repositories/` | `ProductRepository`, `OrderRepository` (abstract classes) |
+| Use case | `<module>/application/use-case/` | one class per operation, `@Injectable()` |
+| Primary adapter | `<module>/infrastructure/adapters/primary/http/` | controllers, request DTOs, response mappers, exception filters |
+| Secondary adapter | `<module>/infrastructure/adapters/secondary/` | in-memory repositories + Prisma repositories |
+| Persistence mapper | `.../secondary/prisma/*.mapper.ts` | Prisma row ↔ domain entity |
+| Composition root | `<module>/<module>.module.ts` | `{ provide: Port, useFactory: ... Adapter }` |
+| Config | `shared/infrastructure/config/` | env schema validation at boot |
 
 ---
 
-## Phase 0 — Scaffold and tooling (once per project)
+## 1. Domain rules this repo demonstrates
+
+**Shared kernel**
+- `Money` — integer USD cents, never negative. `add`, `subtract`, `multiplyBy`,
+  `percent` (rounded half-up to the cent), `lessThan`, `equals`.
+- `Quantity` — whole number 1..999; adding past 999 throws `InvalidQuantityError`.
+
+**Products**
+- `Sku` — trimmed and uppercased, `^[A-Z0-9-]{3,20}$`; unique across the catalog
+  (checked in `CreateProductUseCase` via `findBySku`, enforced again by a unique
+  index in PostgreSQL).
+- **Price Floor** — `Sale Price ≥ Cost Price`, enforced in `Product`'s
+  constructor and in `changePrice()`.
+- Name is a plain non-empty string (trimmed); invalid values throw domain errors.
+
+**Orders**
+- `Order` is the aggregate root; its `OrderStatus` is `Draft → Placed → Cancelled`.
+- `OrderLine` holds a **Price Snapshot**: the product's sale price when the line
+  was added. Later catalog price changes never move an existing line's price.
+- One line per product: adding the same product again raises that line's
+  quantity (keeping its original snapshot).
+- Lines can only be added/removed in `Draft`. `place()` requires at least one
+  line. `cancel()` works from `Draft` or `Placed`, never twice.
+- **Bulk Discount** (`BulkDiscountPolicy` domain service): total quantity ≥ 10
+  across the order → 5% off the subtotal, rounded half-up to the cent.
+- `Subtotal`, `Discount` and `Total` are derived by `Order.totals(policy)` and
+  never stored in the database.
+
+All vocabulary (Order, Order Line, Price Snapshot, Draft/Placed/Cancelled,
+Subtotal, Discount, Total, SKU, …) is defined in [GLOSSARY.md](GLOSSARY.md).
+
+---
+
+## 2. HTTP API
+
+All money travels as **integer cents**; field names say so (`*Cents`).
+
+### Products
+
+| Method | Route | Success | Errors |
+|---|---|---|---|
+| `POST` | `/products` `{ name, sku, costPriceCents, salePriceCents }` | `201` Product | `400` malformed payload · `409` `SkuAlreadyExistsError` · `422` `InvalidSkuError`, `InvalidProductNameError`, `InvalidMoneyError`, `PriceFloorViolationError` |
+| `GET` | `/products` | `200` Product[] | — |
+| `GET` | `/products/:id` | `200` Product | `404` `ProductNotFoundError` |
+| `PATCH` | `/products/:id/price` `{ newPriceCents }` | `200` Product | `404` · `422` `PriceFloorViolationError`, `InvalidMoneyError` |
+| `DELETE` | `/products/:id` | `204` | `404` |
+
+Product response: `{ id, sku, name, costPriceCents, salePriceCents }`.
+
+### Orders
+
+| Method | Route | Success | Errors |
+|---|---|---|---|
+| `POST` | `/orders` `{ customerName }` | `201` Order (Draft) | `422` `InvalidCustomerNameError` |
+| `GET` | `/orders` | `200` Order[] | — |
+| `GET` | `/orders/:id` | `200` Order | `404` `OrderNotFoundError` |
+| `POST` | `/orders/:id/lines` `{ productId, quantity }` | `201` Order | `404` `OrderNotFoundError`/`ProductNotFoundError` · `409` `InvalidOrderStateError` · `422` `InvalidQuantityError` |
+| `DELETE` | `/orders/:id/lines/:productId` | `200` Order | `404` · `409` `InvalidOrderStateError` |
+| `POST` | `/orders/:id/place` | `200` Order | `404` · `409` `InvalidOrderStateError` · `422` `OrderHasNoLinesError` |
+| `POST` | `/orders/:id/cancel` | `200` Order | `404` · `409` `InvalidOrderStateError` |
+
+Order response:
+
+```json
+{
+  "id": "…",
+  "customerName": "Ada Lovelace",
+  "status": "Draft",
+  "lines": [
+    {
+      "productId": "…",
+      "productName": "Coffee beans",
+      "unitPriceCents": 1200,
+      "quantity": 10,
+      "lineAmountCents": 12000
+    }
+  ],
+  "subtotalCents": 12000,
+  "discountCents": 600,
+  "totalCents": 11400
+}
+```
+
+Status codes are chosen in each module's exception filter — the domain only
+throws its own errors (`ProductsExceptionFilter`, `OrdersExceptionFilter`).
+
+---
+
+## 3. Persistence: Prisma + Neon behind ports
+
+- **Ports** are abstract classes in `domain/repositories/` — runtime tokens for
+  Nest DI *and* compile-time contracts.
+- **Secondary adapters**:
+  - `infrastructure/adapters/secondary/prisma/` — `PrismaProductRepository`,
+    `PrismaOrderRepository` and their row ↔ entity mappers. This folder (and
+    `prisma/schema.prisma`) is the only place that knows tables and columns.
+  - `infrastructure/adapters/secondary/in-memory-*.repository.ts` — zero-setup
+    adapters kept so the binding swap stays visible.
+- **The binding** happens in each module's `useFactory`:
+
+```ts
+{
+  provide: ProductRepository,
+  inject: [ConfigService, PrismaService],
+  useFactory: (config: ConfigService, prisma: PrismaService): ProductRepository =>
+    config.get<PersistenceDriver>('PERSISTENCE_DRIVER') === 'memory'
+      ? new InMemoryProductRepository()
+      : new PrismaProductRepository(prisma.client),
+}
+```
+
+`PERSISTENCE_DRIVER` is validated at boot (see
+`shared/infrastructure/config/env.validation.ts`); any other value fails startup.
+Switch to `memory` to run the whole app without a database.
+
+### Environment variables
+
+| Variable | Used by | Meaning |
+|---|---|---|
+| `DATABASE_URL` | app runtime, Prisma seed | Pooled Neon connection string (`-pooler` host) |
+| `DATABASE_URL_UNPOOLED` | Prisma Migrate | Direct connection for schema changes |
+| `TEST_DATABASE_URL` | integration + e2e tests | Connection string of the Neon **test** branch |
+| `PERSISTENCE_DRIVER` | app | `prisma` (default) or `memory` |
+| `PORT` | `main.ts` | HTTP port, default `3000` |
+
+Copy `.env.example` to `.env.local` if you set values by hand. `.env.local` and
+`.env` are gitignored.
+
+### Neon setup
+
+Requires the Neon CLI (`npm i -g neon@latest`) and a Neon account.
 
 ```powershell
-nest new my-app
-pnpm remove jest ts-jest @types/jest
-pnpm add -D vitest unplugin-swc @swc/core
-pnpm add class-validator class-transformer
+neon init -y --org-id <your-org-id> --project-id <your-project-id> --branch production --services postgres
+neon deploy
 ```
 
-Config files at the root (Nest 12's packages are **ESM-only**, so the project must be ESM too):
+`neon init` links the project, adds `@neon/config` and `@neon/env`, creates
+`neon.ts` (commit it), and pulls the production branch's connection strings into
+`.env.local` (or `.env` if that file exists). `neon deploy` applies the policy
+in `neon.ts` to the branch; `neon config plan` previews it. Create a separate
+branch for tests and point `TEST_DATABASE_URL` at it — tests truncate tables:
 
-| File | Why it exists |
+```powershell
+neon branches create --name test
+neon env pull --branch test --file .env.test.local --env DATABASE_URL --env DATABASE_URL_UNPOOLED
+pnpm db:deploy:test
+```
+
+`.env.test.local` is gitignored and holds the test branch's connection strings;
+tests read it and never fall back to the production `DATABASE_URL`.
+
+### Prisma commands
+
+| Command | What it does |
 |---|---|
-| `package.json` → `"type": "module"` | makes Node treat `.js` as ESM; required by Nest 12 packages |
-| `.swcrc` | `legacyDecorator: true`, `decoratorMetadata: true` — SWC replaces TypeScript's `emitDecoratorMetadata`, which esbuild can't do; without it Nest's DI is blind |
-| `vitest.config.ts` | unit tests (`src/**/*.spec.ts`), `globals: true`, `swc.vite()` plugin |
-| `vitest.config.e2e.ts` | same, but `include: ['test/**/*.e2e-spec.ts']` |
-| `tsconfig.json` → `"types": ["vitest/globals", "node"]` | tells TS the test globals exist |
+| `pnpm db:generate` | Generate `src/generated/prisma` from `prisma/schema.prisma` |
+| `pnpm db:migrate` | Create + apply a migration in development (`prisma migrate dev`) |
+| `pnpm db:deploy` | Apply existing migrations (`prisma migrate deploy`) — run on Neon and on the test branch |
+| `pnpm db:seed` | Insert three sample products (`tsx prisma/seed.ts`) |
 
-One ESM habit from here on: **every relative import ends in `.js`**
-(`import { Product } from './product.js'`) — you import the *compiled* name;
-TypeScript maps it back to `.ts`.
+`prisma7.config.ts` loads `.env.local` then `.env` and uses
+`DATABASE_URL_UNPOOLED` for migrations. The app uses `@prisma/adapter-neon`
+with the pooled `DATABASE_URL`.
 
----
-
-## Phase 1 — Domain layer (build first: it depends on nothing)
-
-Create the folder skeleton with `.gitkeep` in the folders you don't fill yet
-(`value-objects/`, `services/`) so the intended structure is visible in git.
-
-### Step 1.1 — `src/products/domain/errors/price-floor-violation.error.ts`
-
-Errors first: the entity (next step) will *throw* them, and they are part of the
-entity's public contract.
-
-```ts
-export class PriceFloorViolationError extends Error {
-  constructor(salePrice: number, costPrice: number) {
-    super(`Sale price ${salePrice} cannot go below the cost price ${costPrice}.`);
-    this.name = 'PriceFloorViolationError';
-  }
-}
-```
-
-### Step 1.2 — `src/products/domain/entities/product.ts`
-
-The entity owns the invariant (**Price Floor**: `salePrice ≥ costPrice`).
-Hooks: it imports **only** the error from step 1.1.
-
-```ts
-import { PriceFloorViolationError } from '../errors/price-floor-violation.error.js';
-
-export class Product {
-  readonly id: string;
-  readonly name: string;
-  readonly costPrice: number;
-  private _salePrice: number;          // private: the invariant has no back door
-
-  constructor(props: ProductProps) {
-    Product.assertPriceFloor(props.salePrice, props.costPrice);  // gate at birth
-    this.id = props.id;
-    this.name = props.name;
-    this.costPrice = props.costPrice;
-    this._salePrice = props.salePrice;
-  }
-
-  get salePrice(): number { return this._salePrice; }
-
-  changePrice(newSalePrice: number): void {
-    Product.assertPriceFloor(newSalePrice, this.costPrice);      // gate on change
-    this._salePrice = newSalePrice;
-  }
-
-  private static assertPriceFloor(salePrice: number, costPrice: number): void {
-    if (salePrice < costPrice) throw new PriceFloorViolationError(salePrice, costPrice);
-  }
-}
-```
-
-**Why a getter, not a public field**: `JSON.stringify` only serializes *own*
-properties, and a getter lives on the prototype — so the raw entity is not
-directly JSON-safe. That's intentional: it forces the presentation layer to map
-(Phase 5) instead of leaking entities over HTTP.
-
-### Step 1.3 — `src/products/domain/errors/product-not-found.error.ts`
-
-Vocabulary for "this product does not exist" — true regardless of HTTP or storage.
-
-### Step 1.4 — `src/products/domain/repositories/product.repository.ts` — **THE PORT**
-
-What persistence *must* offer, stated in domain language. Hooks: imports the
-entity from step 1.2; nothing else will import it except adapters (Phase 4)
-and Nest's DI (Phase 6).
-
-```ts
-import { Product } from '../entities/product.js';
-
-export abstract class ProductRepository {
-  abstract findById(id: string): Promise<Product | null>;
-  abstract findAll(): Promise<Product[]>;
-  abstract save(product: Product): Promise<void>;
-  abstract delete(id: string): Promise<void>;
-}
-```
-
-> **Why an abstract class and not an `interface`?** Interfaces are erased at
-> compile time; Nest's DI container needs a *runtime token* to inject by. An
-> abstract class is both a compile-time contract and a runtime token. This one
-> subtlety is the difference between "hexagonal in Nest" and "folders named
-> hexagonal".
+Schema (`prisma/schema.prisma`): `products` (unique `sku`), `orders` (enum
+`status`), `order_lines` (composite primary key `(orderId, productId)`,
+`ON DELETE CASCADE` from `orders`). Totals are not columns — they are derived
+from lines by the domain.
 
 ---
 
-## Phase 2 — Domain test (red → green)
+## 4. Running the app
 
-### `src/products/domain/entities/product.spec.ts`
+```powershell
+# with Neon + Prisma (default)
+pnpm install
+pnpm db:generate
+pnpm db:deploy
+pnpm db:seed
+pnpm start:dev
 
-Written **before** the entity was implemented. It runs with **zero Nest imports**
-— if it can't, the architecture is already broken. This is the testability
-payoff of hexagonal architecture, experienced rather than promised:
-
-```ts
-import { Product } from './product.js';
-
-it('refuses a sale price below the cost price', () => {
-  expect(() => new Product({ id: 'p1', name: 'Coffee', costPrice: 10, salePrice: 5 }))
-    .toThrow(/sale price/i);
-});
-
-it('refuses a price change below the cost price', () => { /* ... */ });
+# without any database: in-memory adapters
+$env:PERSISTENCE_DRIVER = 'memory'
+pnpm start:dev
 ```
-
-Run: `pnpm test`. Sub-second, no database, no HTTP.
 
 ---
 
-## Phase 3 — Application layer (orchestration, no business rules)
+## 5. Testing tiers
 
-One use case per operation. Each is a class with an `execute()` method whose
-constructor takes **the port** — never a concrete adapter.
+Three tiers, from fastest to most real:
 
-### Step 3.1 — `src/products/application/use-case/create-product.use-case.ts`
+| Command | Tier | What it needs | What it proves |
+|---|---|---|---|
+| `pnpm test` | Unit (`src/**/*.spec.ts`) | nothing | Domain invariants, value objects, use cases with hand-rolled fakes. No Nest, no DB, sub-second. |
+| `pnpm test:int` | Integration (`test/integration/**/*.int-spec.ts`) | `TEST_DATABASE_URL` with migrations applied | Prisma repositories and mappers round-trip domain entities, unique constraints, aggregate saves. |
+| `pnpm test:e2e` | End-to-end (`test/**/*.e2e-spec.ts`) | `TEST_DATABASE_URL` with migrations applied | Real `AppModule` wired to Prisma, HTTP routes, status codes, JSON shapes, Price Snapshot and Bulk Discount end to end. |
 
-Hooks (three of them, watch closely):
-1. imports `Product` from **domain/entities** — the application may use the domain
-2. imports `ProductRepository` from **domain/repositories** — the port
-3. `@Injectable()` — **mandatory**: TypeScript only emits constructor-type
-   metadata for decorated classes; without it Nest injects `undefined`
-   (this bug passed every unit test and was caught by e2e)
+Integration and e2e tests share `test/support/test-database.ts`: they read
+`TEST_DATABASE_URL`, truncate `order_lines`, `orders`, `products` between tests,
+and `test/support/test-app.ts` boots `AppModule` with `DATABASE_URL` pointed at
+the test branch (never the production branch). If `TEST_DATABASE_URL` is
+missing they fail immediately with a clear message.
 
-```ts
-import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
-import { Product } from '../../domain/entities/product.js';
-import { ProductRepository } from '../../domain/repositories/product.repository.js';
+Apply migrations to the test branch, then run the DB-backed tiers:
 
-@Injectable()
-export class CreateProductUseCase {
-  constructor(private readonly products: ProductRepository) {}   // ← depends on the PORT
-
-  async execute(command: CreateProductCommand): Promise<Product> {
-    const product = new Product({
-      id: randomUUID(),       // identity assigned HERE — the domain never generates ids
-      name: command.name,
-      costPrice: command.costPrice,
-      salePrice: command.salePrice,
-    });
-    await this.products.save(product);
-    return product;
-  }
-}
+```powershell
+pnpm db:deploy:test
+pnpm test:int
+pnpm test:e2e
 ```
 
-### Steps 3.2–3.5 — siblings, same shape
+(`TEST_DATABASE_URL` can also be set explicitly; it takes precedence over
+`.env.test.local`.)
 
-| File | Behavior |
-|---|---|
-| `get-product.use-case.ts` | `findById`, throw `ProductNotFoundError` if `null` |
-| `list-products.use-case.ts` | `findAll`, return the array |
-| `change-price.use-case.ts` | load → `product.changePrice(newPrice)` (domain enforces) → `save` |
-| `delete-product.use-case.ts` | load (404 if missing) → `delete` |
-
-No `updateProduct`: `changePrice` is the **only door** prices pass through, so
-the invariant has exactly one place to guard.
-
-### Step 3.6 — `src/products/application/use-case/use-cases.spec.ts`
-
-The framework-independence proof: hand-roll a `FakeProductRepository implements
-ProductRepository` (a `Map`), instantiate use cases with `new`, assert behavior.
-Nine tests, no Nest, no mocking library.
+The framework-independence proof is still `pnpm test`: if `domain/` ever imports
+`@nestjs/*` or a use case needs Nest to run, the architecture has broken.
 
 ---
 
-## Phase 4 — Infrastructure (the adapter that satisfies the port)
-
-### `src/products/infrastructure/adapters/secondary/in-memory-product.repository.ts`
-
-*"Secondary" adapter = driven side (your app drives it). Primary adapters
-(controller, CLI) drive your app. Databases, queues, caches → secondary.*
-
-Hooks: imports the **port** from domain/repositories and **extends** it. This is
-the only file in the feature that knows what "storage" means.
-
-```ts
-export class InMemoryProductRepository extends ProductRepository {
-  readonly #products = new Map<string, Product>();
-  // findById / findAll / save / delete — four trivial methods
-}
-```
-
-The day Postgres arrives: new file `postgres-product.repository.ts` here, same
-four methods, real queries. Nothing in domain/ or application/ changes.
-
----
-
-## Phase 5 — Presentation (HTTP in, domain language out)
-
-Build in this order: DTOs → response mapper → exception filter → controller.
-
-### Step 5.1 — `src/products/presentation/dto/create-product.dto.ts` — shape only
-
-```ts
-export class CreateProductDto {
-  @IsString() name: string;
-  @IsNumber() costPrice: number;
-  @IsNumber() salePrice: number;
-}
-```
-
-**The layering lesson**: *shape* is presentation's job (missing fields, wrong
-types → the `ValidationPipe` rejects before any use case runs); *meaning* is the
-domain's job (Price Floor → thrown by the entity). If the domain ever validates
-field presence, a layer has collapsed.
-
-### Step 5.2 — `src/products/presentation/product.response.ts` — entity → JSON
-
-```ts
-export function toProductResponse(product: Product): ProductResponse {
-  return { id: product.id, name: product.name,
-           costPrice: product.costPrice, salePrice: product.salePrice };
-}
-```
-
-Hooks: imports the entity only to *read* it. Exists because `salePrice` is a
-prototype getter that `JSON.stringify` would silently drop — and because
-entities should never be HTTP responses. The domain stays free to use privacy.
-
-### Step 5.3 — `src/products/presentation/controllers/products-exception.filter.ts` — the translator
-
-```ts
-@Catch(ProductNotFoundError, PriceFloorViolationError)
-export class ProductsExceptionFilter implements ExceptionFilter {
-  catch(exception, host) {
-    const status = exception instanceof ProductNotFoundError
-      ? HttpStatus.NOT_FOUND            // 404
-      : HttpStatus.UNPROCESSABLE_ENTITY; // 422
-    response.status(status).json({ statusCode: status, error: exception.name, ... });
-  }
-}
-```
-
-The domain says *"this product does not exist"*; the filter says *404*. The
-domain never hears the word "HTTP" — it just throws its own vocabulary.
-
-### Step 5.4 — `src/products/presentation/controllers/products.controller.ts`
-
-Hooks: imports the five use cases (application), the DTOs, the mapper, the filter.
-Injects **use cases, never the repository** — the controller cannot bypass the
-domain even by accident.
-
-```ts
-@Controller('products')
-@UseFilters(ProductsExceptionFilter)
-export class ProductsController {
-  constructor(
-    private readonly createProduct: CreateProductUseCase,
-    /* ... one use case per operation ... */
-  ) {}
-
-  @Post()   async create(@Body() dto: CreateProductDto) {
-    return toProductResponse(await this.createProduct.execute(dto));
-  }
-  @Patch(':id/price') async changePrice(@Param('id') id: string, @Body() dto: ChangePriceDto) { /* same shape */ }
-  @HttpCode(HttpStatus.NO_CONTENT) @Delete(':id') async delete(@Param('id') id: string) { /* ... */ }
-}
-```
-
-Contract: `POST → 201 (422 on Price Floor)` · `GET list → 200` ·
-`GET :id → 200/404` · `PATCH :id/price → 200/404/422` · `DELETE :id → 204/404`.
-
----
-
-## Phase 6 — The wiring (where the two sides finally meet)
-
-### Step 6.1 — `src/products/products.module.ts`
-
-The **only** file that names both the port and the adapter:
-
-```ts
-@Module({
-  controllers: [ProductsController],
-  providers: [
-    { provide: ProductRepository, useClass: InMemoryProductRepository },  // ← THE BINDING
-    CreateProductUseCase, GetProductUseCase, ListProductsUseCase,
-    ChangePriceUseCase, DeleteProductUseCase,
-  ],
-})
-export class ProductsModule {}
-```
-
-Swap to Postgres = change this one line to `useClass: PostgresProductRepository`.
-Everything else in the repo is untouched. That sentence is the whole point of
-hexagonal architecture.
-
-**How the DI resolves it**: `CreateProductUseCase`'s constructor is typed
-`products: ProductRepository`. SWC emitted that type as metadata (`decoratorMetadata`).
-Nest reads it, looks up the provider registered under the token
-`ProductRepository`, finds `InMemoryProductRepository`, and injects it. The
-abstract-class port is what makes that lookup possible.
-
-### Step 6.2 — `src/app.module.ts`
-
-```ts
-@Module({
-  imports: [ProductsModule],
-  providers: [{ provide: APP_PIPE, useValue: new ValidationPipe({ transform: true }) }],
-})
-export class AppModule {}
-```
-
-The global `ValidationPipe` via `APP_PIPE` (not `main.ts`) so e2e tests get it too —
-**the testing module never runs `main.ts`**.
-
-### Step 6.3 — `src/main.ts` (written first, finished last)
-
-Bootstrap only: `NestFactory.create(AppModule)` + `app.listen(PORT)`. Nothing
-else belongs here.
-
----
-
-## Phase 7 — E2E smoke (proves the adapters connect)
-
-### `test/products.e2e-spec.ts`
-
-Boots the **real** `AppModule` with `Test.createTestingModule`, hits real routes
-with Supertest: `POST → 201`, `POST` bad price → `422`, `GET` unknown → `404`.
-Run: `pnpm test:e2e`.
-
----
-
-## Build order recap (why this order works)
+## 6. Build order recap (why this order works)
 
 | # | Create | Depends on | Why now |
 |---|---|---|---|
-| 1 | `domain/errors/*` | nothing | the entity will throw them |
-| 2 | `domain/entities/product.ts` | errors | the heart: rules live here |
-| 3 | `domain/entities/product.spec.ts` | entity | TDD: red before green |
-| 4 | `domain/repositories/product.repository.ts` | entity | the port the app will ask for |
-| 5 | `application/use-case/*.ts` | domain | orchestration, `@Injectable()` on all |
-| 6 | `application/use-case/use-cases.spec.ts` | use cases + port | prove framework-freedom |
-| 7 | `infrastructure/adapters/secondary/*` | port | satisfy the contract |
-| 8 | `presentation/dto/*`, `product.response.ts` | — | HTTP shapes |
-| 9 | `presentation/controllers/*` | use cases | translate HTTP → use case |
-| 10 | `products.module.ts` | everything | the single meeting point |
-| 11 | `app.module.ts`, `main.ts` | module | bootstrap |
-| 12 | `test/*.e2e-spec.ts` | all | prove the wiring |
+| 1 | Shared kernel: `Money`, `Quantity` + their errors | nothing | every module prices things in cents and counts units |
+| 2 | `domain/errors/*` | nothing | entities will throw them |
+| 3 | `domain/value-objects/*` (`Sku`) | errors | entities are built from valid values |
+| 4 | `domain/entities/product.ts` | errors, VOs | the heart: Price Floor lives here |
+| 5 | `domain/repositories/product.repository.ts` | entity, `Sku` | the port the app asks for |
+| 6 | `application/use-case/*` + fakes spec | domain | orchestration, `@Injectable()` on all |
+| 7 | `orders/domain/*`: `OrderLine`, `Order`, `BulkDiscountPolicy`, errors, port | shared kernel | the aggregate and the cross-line rule |
+| 8 | `orders/application/use-case/*` + fakes spec | orders domain, `ProductRepository` port | orchestration across two modules |
+| 9 | `infrastructure/adapters/secondary/*` (in-memory + Prisma + mappers) | ports | satisfy the contracts |
+| 10 | `prisma/schema.prisma`, `prisma7.config.ts`, migrations, seed | domain ids/fields only | persistence shape |
+| 11 | `infrastructure/adapters/primary/http/*` (DTOs, mappers, filters, controllers) | use cases, domain errors | HTTP → use case |
+| 12 | `*.module.ts`, `app.module.ts`, `main.ts` | everything | the single meeting point + config |
+| 13 | Tests: unit → integration → e2e | all | prove each tier |
 
 ## New project checklist
 
-1. Scaffold + ESM/SWC/Vitest config (Phase 0)
-2. One folder per feature; inside it: `domain/ application/ infrastructure/ presentation/`
-3. Domain first: errors → entities → value objects → ports. No `@nestjs/*` imports.
-4. Test the domain pure. Red → green.
-5. One use case per operation, `@Injectable()`, depending only on ports.
-6. Adapter(s) implementing each port; wire `{ provide, useClass }` in the module.
-7. Presentation: DTOs (shape), mappers (entity → JSON), filter (domain error → HTTP).
-8. Thin e2e against the real module.
+1. Scaffold + ESM/SWC/Vitest config.
+2. One module per bounded context (feature); inside: `domain/ application/ infrastructure/adapters/{primary,secondary}/`.
+3. Decide what genuinely belongs in a shared kernel (`Money`, `Quantity`) — keep it tiny and dependency-free.
+4. Domain first: errors → value objects → entities → aggregate → domain services → ports. No `@nestjs/*` imports.
+5. Test the domain pure. Red → green.
+6. One use case per operation, `@Injectable()`, depending only on ports.
+7. Adapters implementing each port, keeping rows and mappers strictly inside the secondary adapter; bind port → adapter in the module by config.
+8. Presentation: DTOs (shape), response mappers (entity → JSON), per-module exception filter (domain error → HTTP status).
+9. Persistence: Prisma schema + migrations, dedicated test branch, typed env validation at boot.
+10. Thin e2e against the real module and real database.
 
 **Smell test**: if `domain/` imports `@nestjs/*`, a layer collapsed.
-If you can't unit-test a use case without booting Nest, a layer collapsed.
+If you can't unit-test a use case without booting Nest or a database, a layer collapsed.
+If a Prisma row type appears outside `infrastructure/adapters/secondary/`, the dependency rule is broken.

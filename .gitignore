@@ -3,6 +3,12 @@
 /node_modules
 /build
 
+# Prisma generated client (rebuild with `pnpm db:generate`)
+/src/generated
+
+# Neon CLI local context
+/.neon
+
 # TypeScript build cache
 *.tsbuildinfo
 

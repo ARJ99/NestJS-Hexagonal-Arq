@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
+import { Money } from '../../../shared/domain/value-objects/money.js';
 import { Product } from '../../domain/entities/product.js';
 import { ProductNotFoundError } from '../../domain/errors/product-not-found.error.js';
 import { ProductRepository } from '../../domain/repositories/product.repository.js';
 
 export interface ChangePriceCommand {
   productId: string;
-  newPrice: number;
+  newPriceCents: number;
 }
 
 @Injectable()
@@ -18,7 +19,8 @@ export class ChangePriceUseCase {
       throw new ProductNotFoundError(command.productId);
     }
 
-    product.changePrice(command.newPrice); // the domain enforces the Price Floor here
+    // The domain enforces the Price Floor here.
+    product.changePrice(Money.fromCents(command.newPriceCents));
     await this.products.save(product);
     return product;
   }

@@ -1,0 +1,49 @@
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  runtime                = "nodejs"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum OrderStatus {
+  Draft
+  Placed
+  Cancelled
+}
+
+model Product {
+  id             String @id
+  sku            String @unique
+  name           String
+  costPriceCents Int
+  salePriceCents Int
+
+  @@map("products")
+}
+
+model Order {
+  id           String      @id
+  customerName String
+  status       OrderStatus
+  lines        OrderLine[]
+
+  @@map("orders")
+}
+
+model OrderLine {
+  orderId        String
+  productId      String
+  productName    String
+  unitPriceCents Int
+  quantity       Int
+  order          Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@id([orderId, productId])
+  @@map("order_lines")
+}
