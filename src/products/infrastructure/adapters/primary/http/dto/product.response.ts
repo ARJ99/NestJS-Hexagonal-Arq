@@ -9,8 +9,8 @@ export interface ProductResponse {
   id: string;
   sku: string;
   name: string;
-  costPriceCents: number;
-  salePriceCents: number;
+  costPrice: string;
+  salePrice: string;
 }
 
 export function toProductResponse(product: Product): ProductResponse {
@@ -18,7 +18,7 @@ export function toProductResponse(product: Product): ProductResponse {
     id: product.id,
     sku: product.sku.value,
     name: product.name,
-    costPriceCents: product.costPrice.cents,
-    salePriceCents: product.salePrice.cents,
+    costPrice: product.costPrice.toDollars(),
+    salePrice: product.salePrice.toDollars(),
   };
 }

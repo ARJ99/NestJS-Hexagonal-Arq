@@ -63,14 +63,14 @@ class FakeOrderRepository extends OrderRepository {
 
 function seedProduct(
   products: ProductRepository,
-  overrides: Partial<{ sku: string; salePriceCents: number }> = {},
+  overrides: Partial<{ sku: string; salePrice: string }> = {},
 ): Product {
   const product = new Product({
     id: 'prod-' + Math.random().toString(36).slice(2),
     sku: new Sku(overrides.sku ?? 'COF-001'),
     name: 'Coffee beans',
-    costPrice: Money.fromCents(800),
-    salePrice: Money.fromCents(overrides.salePriceCents ?? 1200),
+    costPrice: Money.fromDollars('8.00'),
+    salePrice: Money.fromDollars(overrides.salePrice ?? '12.00'),
   });
   void products.save(product);
   return product;
@@ -108,7 +108,7 @@ describe('order use cases', () => {
 
   describe('AddOrderLineUseCase', () => {
     it('snapshots the product name and sale price onto a new line', async () => {
-      const product = seedProduct(products, { salePriceCents: 1200 });
+      const product = seedProduct(products, { salePrice: '12.00' });
       const order = await new CreateOrderUseCase(orders).execute({
         customerName: 'Ada Lovelace',
       });
@@ -122,12 +122,12 @@ describe('order use cases', () => {
 
       expect(updated.lines).toHaveLength(1);
       expect(updated.lines[0].productName).toBe('Coffee beans');
-      expect(updated.lines[0].unitPrice.cents).toBe(1200);
+      expect(updated.lines[0].unitPrice.toDollars()).toBe('12.00');
       expect(updated.lines[0].quantity.value).toBe(2);
     });
 
     it('merges a repeated product and keeps the price from when the line was first added', async () => {
-      const product = seedProduct(products, { salePriceCents: 1200 });
+      const product = seedProduct(products, { salePrice: '12.00' });
       const order = await new CreateOrderUseCase(orders).execute({
         customerName: 'Ada Lovelace',
       });
@@ -138,7 +138,7 @@ describe('order use cases', () => {
         quantity: 2,
       });
 
-      product.changePrice(Money.fromCents(1500)); // catalog price moves later
+      product.changePrice(Money.fromDollars('15.00')); // catalog price moves later
       const updated = await addLine.execute({
         orderId: order.id,
         productId: product.id,
@@ -147,7 +147,7 @@ describe('order use cases', () => {
 
       expect(updated.lines).toHaveLength(1);
       expect(updated.lines[0].quantity.value).toBe(5);
-      expect(updated.lines[0].unitPrice.cents).toBe(1200);
+      expect(updated.lines[0].unitPrice.toDollars()).toBe('12.00');
     });
 
     it('throws OrderNotFoundError for an unknown order', async () => {

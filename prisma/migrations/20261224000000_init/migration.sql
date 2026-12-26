@@ -9,8 +9,8 @@ CREATE TABLE "products" (
     "id" TEXT NOT NULL,
     "sku" TEXT NOT NULL,
     "name" TEXT NOT NULL,
-    "costPriceCents" INTEGER NOT NULL,
-    "salePriceCents" INTEGER NOT NULL,
+    "costPrice" DECIMAL(10,2) NOT NULL,
+    "salePrice" DECIMAL(10,2) NOT NULL,
 
     CONSTRAINT "products_pkey" PRIMARY KEY ("id")
 );
@@ -29,7 +29,7 @@ CREATE TABLE "order_lines" (
     "orderId" TEXT NOT NULL,
     "productId" TEXT NOT NULL,
     "productName" TEXT NOT NULL,
-    "unitPriceCents" INTEGER NOT NULL,
+    "unitPrice" DECIMAL(10,2) NOT NULL,
     "quantity" INTEGER NOT NULL,
 
     CONSTRAINT "order_lines_pkey" PRIMARY KEY ("orderId","productId")

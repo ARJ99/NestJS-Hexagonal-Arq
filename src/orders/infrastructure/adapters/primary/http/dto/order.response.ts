@@ -4,9 +4,9 @@ import { BulkDiscountPolicy } from '../../../../../domain/services/bulk-discount
 export interface OrderLineResponse {
   productId: string;
   productName: string;
-  unitPriceCents: number;
+  unitPrice: string;
   quantity: number;
-  lineAmountCents: number;
+  lineAmount: string;
 }
 
 export interface OrderResponse {
@@ -14,9 +14,9 @@ export interface OrderResponse {
   customerName: string;
   status: OrderStatus;
   lines: OrderLineResponse[];
-  subtotalCents: number;
-  discountCents: number;
-  totalCents: number;
+  subtotal: string;
+  discount: string;
+  total: string;
 }
 
 const discountPolicy = new BulkDiscountPolicy();
@@ -30,12 +30,12 @@ export function toOrderResponse(order: Order): OrderResponse {
     lines: order.lines.map((line) => ({
       productId: line.productId,
       productName: line.productName,
-      unitPriceCents: line.unitPrice.cents,
+      unitPrice: line.unitPrice.toDollars(),
       quantity: line.quantity.value,
-      lineAmountCents: line.lineAmount().cents,
+      lineAmount: line.lineAmount().toDollars(),
     })),
-    subtotalCents: totals.subtotal.cents,
-    discountCents: totals.discount.cents,
-    totalCents: totals.total.cents,
+    subtotal: totals.subtotal.toDollars(),
+    discount: totals.discount.toDollars(),
+    total: totals.total.toDollars(),
   };
 }

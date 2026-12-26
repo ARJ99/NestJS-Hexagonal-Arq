@@ -25,27 +25,53 @@ describe('Products (e2e)', () => {
     return request(context.app.getHttpServer()).post('/products').send(body);
   }
 
-  it('POST /products creates a product and returns it in cents', async () => {
+  it('POST /products creates a product and returns it in dollars', async () => {
     const res = await postProduct({
       name: 'Coffee beans',
       sku: 'cof-001',
-      costPriceCents: 800,
-      salePriceCents: 1200,
+      costPrice: '8.00',
+      salePrice: '12.00',
     }).expect(201);
 
     expect(res.body.id).toBeDefined();
     expect(res.body.sku).toBe('COF-001');
     expect(res.body.name).toBe('Coffee beans');
-    expect(res.body.costPriceCents).toBe(800);
-    expect(res.body.salePriceCents).toBe(1200);
+    expect(res.body.costPrice).toBe('8.00');
+    expect(res.body.salePrice).toBe('12.00');
+  });
+
+  it('POST /products normalizes dollar amounts to two decimals', async () => {
+    const res = await postProduct({
+      name: 'Coffee beans',
+      sku: 'COF-001',
+      costPrice: '8',
+      salePrice: '12.5',
+    }).expect(201);
+
+    expect(res.body.costPrice).toBe('8.00');
+    expect(res.body.salePrice).toBe('12.50');
+  });
+
+  it('POST /products refuses a malformed price with 400', async () => {
+    const body = {
+      name: 'Coffee beans',
+      sku: 'COF-001',
+      costPrice: '8.00',
+      salePrice: '12.00',
+    };
+
+    await postProduct({ ...body, salePrice: '12.555' }).expect(400);
+    await postProduct({ ...body, salePrice: '12,50' }).expect(400);
+    await postProduct({ ...body, salePrice: '-1.00' }).expect(400);
+    await postProduct({ ...body, salePrice: 1200 }).expect(400);
   });
 
   it('POST /products refuses a duplicate SKU with 409', async () => {
     const body = {
       name: 'Coffee beans',
       sku: 'COF-001',
-      costPriceCents: 800,
-      salePriceCents: 1200,
+      costPrice: '8.00',
+      salePrice: '12.00',
     };
     await postProduct(body).expect(201);
 
@@ -58,8 +84,8 @@ describe('Products (e2e)', () => {
     const res = await postProduct({
       name: 'Coffee beans',
       sku: 'AB',
-      costPriceCents: 800,
-      salePriceCents: 1200,
+      costPrice: '8.00',
+      salePrice: '12.00',
     }).expect(422);
 
     expect(res.body.error).toBe('InvalidSkuError');
@@ -69,15 +95,15 @@ describe('Products (e2e)', () => {
     const res = await postProduct({
       name: 'Undercut',
       sku: 'UND-001',
-      costPriceCents: 1000,
-      salePriceCents: 500,
+      costPrice: '10.00',
+      salePrice: '5.00',
     }).expect(422);
 
     expect(res.body.error).toBe('PriceFloorViolationError');
   });
 
   it('POST /products rejects a payload with missing fields with 400', async () => {
-    await postProduct({ name: 'No SKU', costPriceCents: 800, salePriceCents: 1200 }).expect(
+    await postProduct({ name: 'No SKU', costPrice: '8.00', salePrice: '12.00' }).expect(
       400,
     );
   });
@@ -86,8 +112,8 @@ describe('Products (e2e)', () => {
     const created = await postProduct({
       name: 'Tea',
       sku: 'TEA-001',
-      costPriceCents: 300,
-      salePriceCents: 500,
+      costPrice: '3.00',
+      salePrice: '5.00',
     });
 
     const found = await request(context.app.getHttpServer())
@@ -105,20 +131,20 @@ describe('Products (e2e)', () => {
     const created = await postProduct({
       name: 'Tea',
       sku: 'TEA-001',
-      costPriceCents: 300,
-      salePriceCents: 500,
+      costPrice: '3.00',
+      salePrice: '5.00',
     });
     const id = created.body.id as string;
 
     const updated = await request(context.app.getHttpServer())
       .patch(`/products/${id}/price`)
-      .send({ newPriceCents: 600 })
+      .send({ newPrice: '6.00' })
       .expect(200);
-    expect(updated.body.salePriceCents).toBe(600);
+    expect(updated.body.salePrice).toBe('6.00');
 
     const refused = await request(context.app.getHttpServer())
       .patch(`/products/${id}/price`)
-      .send({ newPriceCents: 200 })
+      .send({ newPrice: '2.00' })
       .expect(422);
     expect(refused.body.error).toBe('PriceFloorViolationError');
   });
@@ -127,8 +153,8 @@ describe('Products (e2e)', () => {
     const created = await postProduct({
       name: 'Tea',
       sku: 'TEA-001',
-      costPriceCents: 300,
-      salePriceCents: 500,
+      costPrice: '3.00',
+      salePrice: '5.00',
     });
     const id = created.body.id as string;
 

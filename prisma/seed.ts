@@ -17,22 +17,22 @@ const products = [
     id: randomUUID(),
     sku: 'COF-001',
     name: 'Coffee beans',
-    costPriceCents: 800,
-    salePriceCents: 1200,
+    costPrice: '8.00',
+    salePrice: '12.00',
   },
   {
     id: randomUUID(),
     sku: 'TEA-001',
     name: 'Green tea',
-    costPriceCents: 300,
-    salePriceCents: 500,
+    costPrice: '3.00',
+    salePrice: '5.00',
   },
   {
     id: randomUUID(),
     sku: 'MUG-001',
     name: 'Ceramic mug',
-    costPriceCents: 450,
-    salePriceCents: 900,
+    costPrice: '4.50',
+    salePrice: '9.00',
   },
 ];
 
@@ -42,8 +42,8 @@ for (const product of products) {
     create: product,
     update: {
       name: product.name,
-      costPriceCents: product.costPriceCents,
-      salePriceCents: product.salePriceCents,
+      costPrice: product.costPrice,
+      salePrice: product.salePrice,
     },
   });
 }

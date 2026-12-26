@@ -59,7 +59,7 @@ export class ProductsController {
   async changePrice(@Param('id') id: string, @Body() dto: ChangePriceDto) {
     const product = await this.changePriceUseCase.execute({
       productId: id,
-      newPriceCents: dto.newPriceCents,
+      newPrice: dto.newPrice,
     });
     return toProductResponse(product);
   }

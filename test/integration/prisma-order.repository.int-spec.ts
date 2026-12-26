@@ -17,11 +17,11 @@ function makeDraftOrder(id: string): Order {
   });
 }
 
-function snapshot(productId: string, priceCents: number) {
+function snapshot(productId: string, price: string) {
   return {
     productId,
     productName: `Product ${productId}`,
-    unitPrice: Money.fromCents(priceCents),
+    unitPrice: Money.fromDollars(price),
   };
 }
 
@@ -55,8 +55,8 @@ describe('PrismaOrderRepository (integration)', () => {
 
   it('saves an order with lines and restores price snapshots and quantities', async () => {
     const order = makeDraftOrder('o1');
-    order.addLine(snapshot('p1', 1200), new Quantity(2));
-    order.addLine(snapshot('p2', 500), new Quantity(7));
+    order.addLine(snapshot('p1', '12.00'), new Quantity(2));
+    order.addLine(snapshot('p2', '5.00'), new Quantity(7));
     await repository.save(order);
 
     const found = await repository.findById('o1');
@@ -64,14 +64,14 @@ describe('PrismaOrderRepository (integration)', () => {
     expect(found?.lines).toHaveLength(2);
     const line = found?.lines.find((candidate) => candidate.productId === 'p1');
     expect(line?.productName).toBe('Product p1');
-    expect(line?.unitPrice.cents).toBe(1200);
+    expect(line?.unitPrice.toDollars()).toBe('12.00');
     expect(line?.quantity.value).toBe(2);
   });
 
   it('persists a status change and replaces lines as a whole on save', async () => {
     const order = makeDraftOrder('o1');
-    order.addLine(snapshot('p1', 1200), new Quantity(1));
-    order.addLine(snapshot('p2', 500), new Quantity(1));
+    order.addLine(snapshot('p1', '12.00'), new Quantity(1));
+    order.addLine(snapshot('p2', '5.00'), new Quantity(1));
     await repository.save(order);
 
     order.removeLine('p2');
@@ -85,7 +85,7 @@ describe('PrismaOrderRepository (integration)', () => {
 
   it('lists all orders with their lines', async () => {
     const first = makeDraftOrder('o1');
-    first.addLine(snapshot('p1', 1200), new Quantity(1));
+    first.addLine(snapshot('p1', '12.00'), new Quantity(1));
     await repository.save(first);
     await repository.save(makeDraftOrder('o2'));
 
@@ -105,8 +105,8 @@ describe('PrismaOrderRepository (integration)', () => {
     await expect(
       prisma.orderLine.createMany({
         data: [
-          { orderId: 'o1', productId: 'p1', productName: 'A', unitPriceCents: 100, quantity: 1 },
-          { orderId: 'o1', productId: 'p1', productName: 'A', unitPriceCents: 100, quantity: 1 },
+          { orderId: 'o1', productId: 'p1', productName: 'A', unitPrice: '1.00', quantity: 1 },
+          { orderId: 'o1', productId: 'p1', productName: 'A', unitPrice: '1.00', quantity: 1 },
         ],
       }),
     ).rejects.toThrow();

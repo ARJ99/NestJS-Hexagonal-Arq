@@ -8,13 +8,13 @@ import {
   resetDatabase,
 } from '../support/test-database.js';
 
-function makeProduct(overrides: Partial<{ id: string; sku: string; salePriceCents: number }> = {}): Product {
+function makeProduct(overrides: Partial<{ id: string; sku: string; salePrice: string }> = {}): Product {
   return new Product({
     id: overrides.id ?? 'p-' + Math.random().toString(36).slice(2),
     sku: new Sku(overrides.sku ?? 'COF-001'),
     name: 'Coffee beans',
-    costPrice: Money.fromCents(800),
-    salePrice: Money.fromCents(overrides.salePriceCents ?? 1200),
+    costPrice: Money.fromDollars('8.00'),
+    salePrice: Money.fromDollars(overrides.salePrice ?? '12.00'),
   });
 }
 
@@ -36,7 +36,7 @@ describe('PrismaProductRepository (integration)', () => {
   });
 
   it('saves a product and reads it back by id with its value objects intact', async () => {
-    const product = makeProduct({ id: 'p1', sku: 'cof-001', salePriceCents: 1250 });
+    const product = makeProduct({ id: 'p1', sku: 'cof-001', salePrice: '12.50' });
     await repository.save(product);
 
     const found = await repository.findById('p1');
@@ -45,8 +45,8 @@ describe('PrismaProductRepository (integration)', () => {
     expect(found?.id).toBe('p1');
     expect(found?.sku.value).toBe('COF-001');
     expect(found?.name).toBe('Coffee beans');
-    expect(found?.costPrice.cents).toBe(800);
-    expect(found?.salePrice.cents).toBe(1250);
+    expect(found?.costPrice.toDollars()).toBe('8.00');
+    expect(found?.salePrice.toDollars()).toBe('12.50');
   });
 
   it('finds a product by SKU', async () => {
@@ -59,14 +59,14 @@ describe('PrismaProductRepository (integration)', () => {
   });
 
   it('updates an existing product on save', async () => {
-    const product = makeProduct({ id: 'p1', salePriceCents: 1200 });
+    const product = makeProduct({ id: 'p1', salePrice: '12.00' });
     await repository.save(product);
 
-    product.changePrice(Money.fromCents(1500));
+    product.changePrice(Money.fromDollars('15.00'));
     await repository.save(product);
 
     const found = await repository.findById('p1');
-    expect(found?.salePrice.cents).toBe(1500);
+    expect(found?.salePrice.toDollars()).toBe('15.00');
     expect(await repository.findAll()).toHaveLength(1);
   });
 

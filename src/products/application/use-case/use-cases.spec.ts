@@ -57,16 +57,30 @@ describe('product use cases', () => {
       const created = await create.execute({
         name: 'Coffee beans',
         sku: ' cof-001 ',
-        costPriceCents: 800,
-        salePriceCents: 1200,
+        costPrice: '8.00',
+        salePrice: '12.00',
       });
 
       expect(created.id).toBeDefined();
       expect(created.sku.value).toBe('COF-001');
       expect(created.name).toBe('Coffee beans');
-      expect(created.costPrice.cents).toBe(800);
-      expect(created.salePrice.cents).toBe(1200);
+      expect(created.costPrice.toDollars()).toBe('8.00');
+      expect(created.salePrice.toDollars()).toBe('12.00');
       expect(await repository.findById(created.id)).toEqual(created);
+    });
+
+    it('normalizes dollar amounts without extra decimals', async () => {
+      const create = new CreateProductUseCase(repository);
+
+      const created = await create.execute({
+        name: 'Coffee beans',
+        sku: 'COF-001',
+        costPrice: '8',
+        salePrice: '12.5',
+      });
+
+      expect(created.costPrice.toDollars()).toBe('8.00');
+      expect(created.salePrice.toDollars()).toBe('12.50');
     });
 
     it('refuses a SKU that already belongs to another product', async () => {
@@ -77,8 +91,8 @@ describe('product use cases', () => {
         create.execute({
           name: 'Other coffee',
           sku: 'cof-001',
-          costPriceCents: 800,
-          salePriceCents: 1200,
+          costPrice: '8.00',
+          salePrice: '12.00',
         }),
       ).rejects.toThrow(SkuAlreadyExistsError);
     });
@@ -90,8 +104,8 @@ describe('product use cases', () => {
         create.execute({
           name: 'Coffee beans',
           sku: 'AB',
-          costPriceCents: 800,
-          salePriceCents: 1200,
+          costPrice: '8.00',
+          salePrice: '12.00',
         }),
       ).rejects.toThrow(InvalidSkuError);
     });
@@ -103,8 +117,8 @@ describe('product use cases', () => {
         create.execute({
           name: 'Coffee beans',
           sku: 'COF-001',
-          costPriceCents: 1000,
-          salePriceCents: 500,
+          costPrice: '10.00',
+          salePrice: '5.00',
         }),
       ).rejects.toThrow(PriceFloorViolationError);
     });
@@ -144,11 +158,11 @@ describe('product use cases', () => {
 
       await changePrice.execute({
         productId: product.id,
-        newPriceCents: 1500,
+        newPrice: '15.00',
       });
 
       const stored = await repository.findById(product.id);
-      expect(stored?.salePrice.cents).toBe(1500);
+      expect(stored?.salePrice.toDollars()).toBe('15.00');
     });
 
     it('refuses a new price below the Price Floor', async () => {
@@ -156,7 +170,7 @@ describe('product use cases', () => {
       const changePrice = new ChangePriceUseCase(repository);
 
       await expect(
-        changePrice.execute({ productId: product.id, newPriceCents: 700 }),
+        changePrice.execute({ productId: product.id, newPrice: '7.00' }),
       ).rejects.toThrow(PriceFloorViolationError);
     });
 
@@ -164,7 +178,7 @@ describe('product use cases', () => {
       const changePrice = new ChangePriceUseCase(repository);
 
       await expect(
-        changePrice.execute({ productId: 'missing-id', newPriceCents: 1500 }),
+        changePrice.execute({ productId: 'missing-id', newPrice: '15.00' }),
       ).rejects.toThrow(ProductNotFoundError);
     });
   });
@@ -193,16 +207,16 @@ async function seed(
   repository: ProductRepository,
   overrides: {
     sku?: string;
-    costPriceCents?: number;
-    salePriceCents?: number;
+    costPrice?: string;
+    salePrice?: string;
   } = {},
 ): Promise<Product> {
   const product = new Product({
     id: 'seed-' + Math.random().toString(36).slice(2),
     sku: new Sku(overrides.sku ?? 'COF-001'),
     name: 'Coffee beans',
-    costPrice: Money.fromCents(overrides.costPriceCents ?? 800),
-    salePrice: Money.fromCents(overrides.salePriceCents ?? 1200),
+    costPrice: Money.fromDollars(overrides.costPrice ?? '8.00'),
+    salePrice: Money.fromDollars(overrides.salePrice ?? '12.00'),
   });
   await repository.save(product);
   return product;

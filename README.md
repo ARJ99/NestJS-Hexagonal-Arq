@@ -10,7 +10,7 @@ PostgreSQL**, behind repository ports you can swap for in-memory adapters.
 > outside), then application (depends on domain), then infrastructure and
 > presentation (depend on both), and finally the wiring that connects them.
 
-Domain vocabulary lives in [GLOSSARY.md](GLOSSARY.md). The three decisions worth
+Domain vocabulary lives in [GLOSSARY.md](GLOSSARY.md). The decisions worth
 remembering are in [docs/adr/](docs/adr/).
 
 ---
@@ -93,8 +93,10 @@ Arrows of import (the dependency rule made concrete):
 ## 1. Domain rules this repo demonstrates
 
 **Shared kernel**
-- `Money` — integer USD cents, never negative. `add`, `subtract`, `multiplyBy`,
-  `percent` (rounded half-up to the cent), `lessThan`, `equals`.
+- `Money` — a non-negative USD amount with two decimal places, created from and
+  rendered as dollar strings (`"12.50"`). Keeps exact fixed-point arithmetic
+  internally, so sums and percentages never drift. `add`, `subtract`,
+  `multiplyBy`, `percent` (rounded half-up to the cent), `lessThan`, `equals`.
 - `Quantity` — whole number 1..999; adding past 999 throws `InvalidQuantityError`.
 
 **Products**
@@ -125,19 +127,22 @@ Subtotal, Discount, Total, SKU, …) is defined in [GLOSSARY.md](GLOSSARY.md).
 
 ## 2. HTTP API
 
-All money travels as **integer cents**; field names say so (`*Cents`).
+All money travels as **dollar strings with up to two decimals** (`"12.50"`,
+`"8"`, `"12.5"`); responses always use exactly two decimals. Malformed values
+(e.g. `"12.555"`, `"$12.50"`, numbers) are rejected with `400`. The database
+stores the same values in `DECIMAL(10,2)` columns.
 
 ### Products
 
 | Method | Route | Success | Errors |
 |---|---|---|---|
-| `POST` | `/products` `{ name, sku, costPriceCents, salePriceCents }` | `201` Product | `400` malformed payload · `409` `SkuAlreadyExistsError` · `422` `InvalidSkuError`, `InvalidProductNameError`, `InvalidMoneyError`, `PriceFloorViolationError` |
+| `POST` | `/products` `{ name, sku, costPrice, salePrice }` | `201` Product | `400` malformed payload · `409` `SkuAlreadyExistsError` · `422` `InvalidSkuError`, `InvalidProductNameError`, `InvalidMoneyError`, `PriceFloorViolationError` |
 | `GET` | `/products` | `200` Product[] | — |
 | `GET` | `/products/:id` | `200` Product | `404` `ProductNotFoundError` |
-| `PATCH` | `/products/:id/price` `{ newPriceCents }` | `200` Product | `404` · `422` `PriceFloorViolationError`, `InvalidMoneyError` |
+| `PATCH` | `/products/:id/price` `{ newPrice }` | `200` Product | `404` · `422` `PriceFloorViolationError`, `InvalidMoneyError` |
 | `DELETE` | `/products/:id` | `204` | `404` |
 
-Product response: `{ id, sku, name, costPriceCents, salePriceCents }`.
+Product response: `{ id, sku, name, costPrice, salePrice }` (dollar strings, e.g. `"8.00"`, `"12.00"`).
 
 ### Orders
 
@@ -162,14 +167,14 @@ Order response:
     {
       "productId": "…",
       "productName": "Coffee beans",
-      "unitPriceCents": 1200,
+      "unitPrice": "12.00",
       "quantity": 10,
-      "lineAmountCents": 12000
+      "lineAmount": "120.00"
     }
   ],
-  "subtotalCents": 12000,
-  "discountCents": 600,
-  "totalCents": 11400
+  "subtotal": "120.00",
+  "discount": "6.00",
+  "total": "114.00"
 }
 ```
 
@@ -257,8 +262,13 @@ with the pooled `DATABASE_URL`.
 
 Schema (`prisma/schema.prisma`): `products` (unique `sku`), `orders` (enum
 `status`), `order_lines` (composite primary key `(orderId, productId)`,
-`ON DELETE CASCADE` from `orders`). Totals are not columns — they are derived
-from lines by the domain.
+`ON DELETE CASCADE` from `orders`). Money columns (`costPrice`, `salePrice`,
+`unitPrice`) are `DECIMAL(10,2)` and hold dollar amounts. Totals are not
+columns — they are derived from lines by the domain.
+
+> The single init migration defines the dollar schema. A database created
+> before prices became `DECIMAL(10,2)` must be reset once (drop schema, then
+> `pnpm db:deploy`); migration history is not backfilled.
 
 ---
 
@@ -315,7 +325,7 @@ The framework-independence proof is still `pnpm test`: if `domain/` ever imports
 
 | # | Create | Depends on | Why now |
 |---|---|---|---|
-| 1 | Shared kernel: `Money`, `Quantity` + their errors | nothing | every module prices things in cents and counts units |
+| 1 | Shared kernel: `Money`, `Quantity` + their errors | nothing | every module prices things in dollars and counts units |
 | 2 | `domain/errors/*` | nothing | entities will throw them |
 | 3 | `domain/value-objects/*` (`Sku`) | errors | entities are built from valid values |
 | 4 | `domain/entities/product.ts` | errors, VOs | the heart: Price Floor lives here |

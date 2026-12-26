@@ -1,8 +1,8 @@
 export class InvalidMoneyError extends Error {
-  constructor(cents: number, reason?: string) {
+  constructor(value: unknown, reason?: string) {
     super(
       reason ??
-        `Money must be a whole, non-negative number of cents (got ${String(cents)}).`,
+        `Money must be a non-negative dollar amount with up to two decimals (got ${JSON.stringify(value)}).`,
     );
     this.name = 'InvalidMoneyError';
   }

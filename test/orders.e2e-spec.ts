@@ -25,17 +25,17 @@ describe('Orders (e2e)', () => {
     return request(context.app.getHttpServer());
   }
 
-  async function createProduct(overrides: Partial<{ sku: string; salePriceCents: number }> = {}) {
+  async function createProduct(overrides: Partial<{ sku: string; salePrice: string }> = {}) {
     const res = await http()
       .post('/products')
       .send({
         name: 'Coffee beans',
         sku: overrides.sku ?? 'COF-001',
-        costPriceCents: 800,
-        salePriceCents: overrides.salePriceCents ?? 1200,
+        costPrice: '8.00',
+        salePrice: overrides.salePrice ?? '12.00',
       })
       .expect(201);
-    return res.body as { id: string; sku: string; salePriceCents: number };
+    return res.body as { id: string; sku: string; salePrice: string };
   }
 
   async function createOrder() {
@@ -56,9 +56,9 @@ describe('Orders (e2e)', () => {
     expect(res.body.customerName).toBe('Ada Lovelace');
     expect(res.body.status).toBe('Draft');
     expect(res.body.lines).toEqual([]);
-    expect(res.body.subtotalCents).toBe(0);
-    expect(res.body.discountCents).toBe(0);
-    expect(res.body.totalCents).toBe(0);
+    expect(res.body.subtotal).toBe('0.00');
+    expect(res.body.discount).toBe('0.00');
+    expect(res.body.total).toBe('0.00');
   });
 
   it('POST /orders refuses an empty customer name with 422', async () => {
@@ -67,7 +67,7 @@ describe('Orders (e2e)', () => {
   });
 
   it('POST /orders/:id/lines snapshots the product price and computes line and order totals', async () => {
-    const product = await createProduct({ salePriceCents: 1200 });
+    const product = await createProduct({ salePrice: '12.00' });
     const order = await createOrder();
 
     const res = await http()
@@ -79,17 +79,17 @@ describe('Orders (e2e)', () => {
     expect(res.body.lines[0]).toMatchObject({
       productId: product.id,
       productName: 'Coffee beans',
-      unitPriceCents: 1200,
+      unitPrice: '12.00',
       quantity: 2,
-      lineAmountCents: 2400,
+      lineAmount: '24.00',
     });
-    expect(res.body.subtotalCents).toBe(2400);
-    expect(res.body.discountCents).toBe(0);
-    expect(res.body.totalCents).toBe(2400);
+    expect(res.body.subtotal).toBe('24.00');
+    expect(res.body.discount).toBe('0.00');
+    expect(res.body.total).toBe('24.00');
   });
 
   it('merges a repeated product into one line and keeps the original Price Snapshot', async () => {
-    const product = await createProduct({ salePriceCents: 1200 });
+    const product = await createProduct({ salePrice: '12.00' });
     const order = await createOrder();
     await http()
       .post(`/orders/${order.id}/lines`)
@@ -99,7 +99,7 @@ describe('Orders (e2e)', () => {
     // The catalog price moves after the line was added.
     await http()
       .patch(`/products/${product.id}/price`)
-      .send({ newPriceCents: 1500 })
+      .send({ newPrice: '15.00' })
       .expect(200);
 
     const res = await http()
@@ -109,8 +109,8 @@ describe('Orders (e2e)', () => {
 
     expect(res.body.lines).toHaveLength(1);
     expect(res.body.lines[0].quantity).toBe(5);
-    expect(res.body.lines[0].unitPriceCents).toBe(1200);
-    expect(res.body.totalCents).toBe(6000);
+    expect(res.body.lines[0].unitPrice).toBe('12.00');
+    expect(res.body.total).toBe('60.00');
   });
 
   it('DELETE /orders/:id/lines/:productId removes the line from a Draft order', async () => {
@@ -126,7 +126,7 @@ describe('Orders (e2e)', () => {
       .expect(200);
 
     expect(res.body.lines).toEqual([]);
-    expect(res.body.totalCents).toBe(0);
+    expect(res.body.total).toBe('0.00');
   });
 
   it('POST /orders/:id/place refuses an empty order with 422', async () => {
@@ -137,7 +137,7 @@ describe('Orders (e2e)', () => {
   });
 
   it('POST /orders/:id/place on 10 units applies the Bulk Discount and locks the order', async () => {
-    const product = await createProduct({ salePriceCents: 1200 });
+    const product = await createProduct({ salePrice: '12.50' });
     const order = await createOrder();
     await http()
       .post(`/orders/${order.id}/lines`)
@@ -147,9 +147,9 @@ describe('Orders (e2e)', () => {
     const placed = await http().post(`/orders/${order.id}/place`).expect(200);
 
     expect(placed.body.status).toBe('Placed');
-    expect(placed.body.subtotalCents).toBe(12000);
-    expect(placed.body.discountCents).toBe(600); // 5% of 12000
-    expect(placed.body.totalCents).toBe(11400);
+    expect(placed.body.subtotal).toBe('125.00');
+    expect(placed.body.discount).toBe('6.25'); // 5% of 125.00
+    expect(placed.body.total).toBe('118.75');
 
     const addAfterPlace = await http()
       .post(`/orders/${order.id}/lines`)
@@ -211,7 +211,7 @@ describe('Orders (e2e)', () => {
   });
 
   it('keeps an order intact after its product is deleted (Price Snapshot)', async () => {
-    const product = await createProduct({ salePriceCents: 1200 });
+    const product = await createProduct({ salePrice: '12.00' });
     const order = await createOrder();
     await http()
       .post(`/orders/${order.id}/lines`)
@@ -223,7 +223,7 @@ describe('Orders (e2e)', () => {
     const res = await http().get(`/orders/${order.id}`).expect(200);
     expect(res.body.lines).toHaveLength(1);
     expect(res.body.lines[0].productId).toBe(product.id);
-    expect(res.body.lines[0].unitPriceCents).toBe(1200);
-    expect(res.body.totalCents).toBe(2400);
+    expect(res.body.lines[0].unitPrice).toBe('12.00');
+    expect(res.body.total).toBe('24.00');
   });
 });

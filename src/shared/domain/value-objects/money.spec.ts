@@ -2,66 +2,92 @@ import { InvalidMoneyError } from '../errors/invalid-money.error.js';
 import { Money } from './money.js';
 
 describe('Money', () => {
-  it('holds a whole number of cents', () => {
-    expect(Money.fromCents(1200).cents).toBe(1200);
-    expect(Money.zero().cents).toBe(0);
+  it('holds dollars with two decimal places', () => {
+    expect(Money.fromDollars('12.00').toDollars()).toBe('12.00');
+    expect(Money.fromDollars('12.5').toDollars()).toBe('12.50');
+    expect(Money.fromDollars('12').toDollars()).toBe('12.00');
+    expect(Money.zero().toDollars()).toBe('0.00');
   });
 
-  it.each([-1, 1.5, Number.NaN, Number.POSITIVE_INFINITY])(
-    'rejects %s as a cent amount',
-    (cents) => {
-      expect(() => Money.fromCents(cents)).toThrow(InvalidMoneyError);
-    },
-  );
+  it.each([
+    '-1.00',
+    '12.345',
+    '$12.50',
+    'abc',
+    '',
+    '12.',
+    '.50',
+    '1,000.00',
+  ])('rejects %j as a dollar amount', (value) => {
+    expect(() => Money.fromDollars(value)).toThrow(InvalidMoneyError);
+  });
+
+  it('rejects a non-string dollar amount', () => {
+    expect(() => Money.fromDollars(12.5 as unknown as string)).toThrow(
+      InvalidMoneyError,
+    );
+  });
 
   it('adds two amounts', () => {
-    expect(Money.fromCents(800).add(Money.fromCents(400)).cents).toBe(1200);
+    expect(
+      Money.fromDollars('8.00').add(Money.fromDollars('4.00')).toDollars(),
+    ).toBe('12.00');
   });
 
   it('subtracts a smaller amount', () => {
-    expect(Money.fromCents(1200).subtract(Money.fromCents(500)).cents).toBe(
-      700,
-    );
+    expect(
+      Money.fromDollars('12.00')
+        .subtract(Money.fromDollars('5.00'))
+        .toDollars(),
+    ).toBe('7.00');
   });
 
   it('refuses to go negative when subtracting', () => {
     expect(() =>
-      Money.fromCents(500).subtract(Money.fromCents(600)),
+      Money.fromDollars('5.00').subtract(Money.fromDollars('6.00')),
     ).toThrow(InvalidMoneyError);
   });
 
   it('multiplies by a whole quantity', () => {
-    expect(Money.fromCents(1200).multiplyBy(3).cents).toBe(3600);
+    expect(
+      Money.fromDollars('12.50').multiplyBy(3).toDollars(),
+    ).toBe('37.50');
   });
 
   it('refuses non-integer or negative multipliers', () => {
-    expect(() => Money.fromCents(100).multiplyBy(1.5)).toThrow(
+    expect(() => Money.fromDollars('1.00').multiplyBy(1.5)).toThrow(
       InvalidMoneyError,
     );
-    expect(() => Money.fromCents(100).multiplyBy(-2)).toThrow(InvalidMoneyError);
+    expect(() => Money.fromDollars('1.00').multiplyBy(-2)).toThrow(
+      InvalidMoneyError,
+    );
   });
 
   it('takes a percentage rounded half-up to the nearest cent', () => {
-    // 5% of 10000 = 500 exactly
-    expect(Money.fromCents(10000).percent(5).cents).toBe(500);
-    // 5% of 1990 = 99.5 -> 100 (the half rounds up)
-    expect(Money.fromCents(1990).percent(5).cents).toBe(100);
-    // 5% of 1989 = 99.45 -> 99
-    expect(Money.fromCents(1989).percent(5).cents).toBe(99);
-    // 5% of 10 = 0.5 -> 1
-    expect(Money.fromCents(10).percent(5).cents).toBe(1);
+    // 5% of 100.00 = 5.00 exactly
+    expect(Money.fromDollars('100.00').percent(5).toDollars()).toBe('5.00');
+    // 5% of 19.90 = 0.995 -> 1.00 (the half rounds up)
+    expect(Money.fromDollars('19.90').percent(5).toDollars()).toBe('1.00');
+    // 5% of 19.89 = 0.9945 -> 0.99
+    expect(Money.fromDollars('19.89').percent(5).toDollars()).toBe('0.99');
+    // 5% of 0.10 = 0.005 -> 0.01
+    expect(Money.fromDollars('0.10').percent(5).toDollars()).toBe('0.01');
   });
 
   it('refuses a percentage outside 0..100 or not a whole number', () => {
-    expect(() => Money.fromCents(100).percent(101)).toThrow(InvalidMoneyError);
-    expect(() => Money.fromCents(100).percent(2.5)).toThrow(InvalidMoneyError);
+    expect(() => Money.fromDollars('1.00').percent(101)).toThrow(
+      InvalidMoneyError,
+    );
+    expect(() => Money.fromDollars('1.00').percent(2.5)).toThrow(
+      InvalidMoneyError,
+    );
   });
 
   it('compares amounts', () => {
-    const low = Money.fromCents(500);
-    const high = Money.fromCents(800);
+    const low = Money.fromDollars('5.00');
+    const high = Money.fromDollars('8.00');
     expect(low.lessThan(high)).toBe(true);
     expect(high.lessThan(low)).toBe(false);
-    expect(low.equals(Money.fromCents(500))).toBe(true);
+    expect(low.equals(Money.fromDollars('5.00'))).toBe(true);
   });
 });

@@ -40,8 +40,8 @@ export class PrismaProductRepository extends ProductRepository {
       update: {
         sku: data.sku,
         name: data.name,
-        costPriceCents: data.costPriceCents,
-        salePriceCents: data.salePriceCents,
+        costPrice: data.costPrice,
+        salePrice: data.salePrice,
       },
     });
   }

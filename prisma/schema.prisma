@@ -18,11 +18,11 @@ enum OrderStatus {
 }
 
 model Product {
-  id             String @id
-  sku            String @unique
-  name           String
-  costPriceCents Int
-  salePriceCents Int
+  id        String  @id
+  sku       String  @unique
+  name      String
+  costPrice Decimal @db.Decimal(10, 2)
+  salePrice Decimal @db.Decimal(10, 2)
 
   @@map("products")
 }
@@ -37,12 +37,12 @@ model Order {
 }
 
 model OrderLine {
-  orderId        String
-  productId      String
-  productName    String
-  unitPriceCents Int
-  quantity       Int
-  order          Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId     String
+  productId   String
+  productName String
+  unitPrice   Decimal @db.Decimal(10, 2)
+  quantity    Int
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   @@id([orderId, productId])
   @@map("order_lines")

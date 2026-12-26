@@ -43,7 +43,10 @@ export class Product {
 
   private static assertPriceFloor(salePrice: Money, costPrice: Money): void {
     if (salePrice.lessThan(costPrice)) {
-      throw new PriceFloorViolationError(salePrice.cents, costPrice.cents);
+      throw new PriceFloorViolationError(
+        salePrice.toDollars(),
+        costPrice.toDollars(),
+      );
     }
   }
 }

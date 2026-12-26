@@ -6,7 +6,7 @@ import { ProductRepository } from '../../domain/repositories/product.repository.
 
 export interface ChangePriceCommand {
   productId: string;
-  newPriceCents: number;
+  newPrice: string;
 }
 
 @Injectable()
@@ -20,7 +20,7 @@ export class ChangePriceUseCase {
     }
 
     // The domain enforces the Price Floor here.
-    product.changePrice(Money.fromCents(command.newPriceCents));
+    product.changePrice(Money.fromDollars(command.newPrice));
     await this.products.save(product);
     return product;
   }

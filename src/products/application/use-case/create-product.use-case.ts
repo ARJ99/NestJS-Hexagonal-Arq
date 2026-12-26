@@ -9,8 +9,8 @@ import { Sku } from '../../domain/value-objects/sku.js';
 export interface CreateProductCommand {
   name: string;
   sku: string;
-  costPriceCents: number;
-  salePriceCents: number;
+  costPrice: string;
+  salePrice: string;
 }
 
 @Injectable()
@@ -29,8 +29,8 @@ export class CreateProductUseCase {
       id: randomUUID(), // identity is assigned here — the domain never generates ids
       sku,
       name: command.name,
-      costPrice: Money.fromCents(command.costPriceCents),
-      salePrice: Money.fromCents(command.salePriceCents),
+      costPrice: Money.fromDollars(command.costPrice),
+      salePrice: Money.fromDollars(command.salePrice),
     });
     await this.products.save(product);
     return product;

@@ -79,7 +79,7 @@ _Avoid_: grand total, price, sum
 ### Shared
 
 **Money**:
-An amount in US dollars, the only currency in the system.
+An amount in US dollars with two decimal places — the only currency in the system. Exchanged and stored as a dollar string such as `"12.50"`.
 _Avoid_: amount, cash, value
 
 **Quantity**:

@@ -18,11 +18,11 @@ function newOrder(overrides: Partial<{ customerName: string; lines: OrderLine[] 
   });
 }
 
-function snapshot(productId: string, priceCents: number) {
+function snapshot(productId: string, price: string) {
   return {
     productId,
     productName: `Product ${productId}`,
-    unitPrice: Money.fromCents(priceCents),
+    unitPrice: Money.fromDollars(price),
   };
 }
 
@@ -49,34 +49,34 @@ describe('Order', () => {
 
   it('adds a line carrying the product price snapshot', () => {
     const order = newOrder();
-    order.addLine(snapshot('p1', 1200), new Quantity(2));
+    order.addLine(snapshot('p1', '12.00'), new Quantity(2));
 
     expect(order.lines).toHaveLength(1);
     expect(order.lines[0].productId).toBe('p1');
-    expect(order.lines[0].unitPrice.cents).toBe(1200);
+    expect(order.lines[0].unitPrice.toDollars()).toBe('12.00');
     expect(order.lines[0].quantity.value).toBe(2);
-    expect(order.lines[0].lineAmount().cents).toBe(2400);
+    expect(order.lines[0].lineAmount().toDollars()).toBe('24.00');
   });
 
   it('merges a repeated product into the same line, keeping the original price snapshot', () => {
     const order = newOrder();
-    order.addLine(snapshot('p1', 1000), new Quantity(2));
-    order.addLine(snapshot('p1', 1500), new Quantity(3));
+    order.addLine(snapshot('p1', '10.00'), new Quantity(2));
+    order.addLine(snapshot('p1', '15.00'), new Quantity(3));
 
     expect(order.lines).toHaveLength(1);
     expect(order.lines[0].quantity.value).toBe(5);
-    expect(order.lines[0].unitPrice.cents).toBe(1000);
+    expect(order.lines[0].unitPrice.toDollars()).toBe('10.00');
   });
 
   it('refuses a merge that would push the quantity above 999', () => {
     const order = newOrder();
-    order.addLine(snapshot('p1', 1000), new Quantity(900));
-    expect(() => order.addLine(snapshot('p1', 1000), new Quantity(100))).toThrow();
+    order.addLine(snapshot('p1', '10.00'), new Quantity(900));
+    expect(() => order.addLine(snapshot('p1', '10.00'), new Quantity(100))).toThrow();
   });
 
   it('removes a line, and ignores a product that is not on the order', () => {
     const order = newOrder();
-    order.addLine(snapshot('p1', 1000), new Quantity(1));
+    order.addLine(snapshot('p1', '10.00'), new Quantity(1));
     order.removeLine('p1');
     expect(order.lines).toHaveLength(0);
 
@@ -91,17 +91,17 @@ describe('Order', () => {
 
   it('places a Draft order that has at least one line', () => {
     const order = newOrder();
-    order.addLine(snapshot('p1', 1000), new Quantity(1));
+    order.addLine(snapshot('p1', '10.00'), new Quantity(1));
     order.place();
     expect(order.status).toBe(OrderStatus.Placed);
   });
 
   it('refuses to edit a Placed order', () => {
     const order = newOrder();
-    order.addLine(snapshot('p1', 1000), new Quantity(1));
+    order.addLine(snapshot('p1', '10.00'), new Quantity(1));
     order.place();
 
-    expect(() => order.addLine(snapshot('p2', 500), new Quantity(1))).toThrow(
+    expect(() => order.addLine(snapshot('p2', '5.00'), new Quantity(1))).toThrow(
       InvalidOrderStateError,
     );
     expect(() => order.removeLine('p1')).toThrow(InvalidOrderStateError);
@@ -114,13 +114,13 @@ describe('Order', () => {
     expect(draft.status).toBe(OrderStatus.Cancelled);
 
     const placed = newOrder();
-    placed.addLine(snapshot('p1', 1000), new Quantity(1));
+    placed.addLine(snapshot('p1', '10.00'), new Quantity(1));
     placed.place();
     placed.cancel();
     expect(placed.status).toBe(OrderStatus.Cancelled);
 
     expect(() => placed.cancel()).toThrow(InvalidOrderStateError);
-    expect(() => placed.addLine(snapshot('p2', 100), new Quantity(1))).toThrow(
+    expect(() => placed.addLine(snapshot('p2', '1.00'), new Quantity(1))).toThrow(
       InvalidOrderStateError,
     );
     expect(() => placed.place()).toThrow(InvalidOrderStateError);
@@ -128,26 +128,26 @@ describe('Order', () => {
 
   it('derives subtotal, no discount and total below the Bulk Discount threshold', () => {
     const order = newOrder();
-    order.addLine(snapshot('p1', 1200), new Quantity(3)); // 3600
-    order.addLine(snapshot('p2', 500), new Quantity(2)); // 1000
+    order.addLine(snapshot('p1', '12.00'), new Quantity(3)); // 36.00
+    order.addLine(snapshot('p2', '5.00'), new Quantity(2)); // 10.00
 
     expect(order.totals(policy)).toEqual({
-      subtotal: Money.fromCents(4600),
+      subtotal: Money.fromDollars('46.00'),
       discount: Money.zero(),
-      total: Money.fromCents(4600),
+      total: Money.fromDollars('46.00'),
     });
   });
 
   it('applies the Bulk Discount to Subtotal to get Total', () => {
     const order = newOrder();
-    order.addLine(snapshot('p1', 1000), new Quantity(4)); // 4000
-    order.addLine(snapshot('p2', 500), new Quantity(6)); // 3000
-    // total quantity 10 -> 5% of 7000 = 350
+    order.addLine(snapshot('p1', '10.00'), new Quantity(4)); // 40.00
+    order.addLine(snapshot('p2', '5.00'), new Quantity(6)); // 30.00
+    // total quantity 10 -> 5% of 70.00 = 3.50
 
     expect(order.totals(policy)).toEqual({
-      subtotal: Money.fromCents(7000),
-      discount: Money.fromCents(350),
-      total: Money.fromCents(6650),
+      subtotal: Money.fromDollars('70.00'),
+      discount: Money.fromDollars('3.50'),
+      total: Money.fromDollars('66.50'),
     });
   });
 
@@ -162,13 +162,13 @@ describe('Order', () => {
             new OrderLine({
               productId: 'p1',
               productName: 'Coffee',
-              unitPrice: Money.fromCents(1000),
+              unitPrice: Money.fromDollars('10.00'),
               quantity: new Quantity(1),
             }),
             new OrderLine({
               productId: 'p1',
               productName: 'Coffee',
-              unitPrice: Money.fromCents(1000),
+              unitPrice: Money.fromDollars('10.00'),
               quantity: new Quantity(2),
             }),
           ],

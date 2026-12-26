@@ -57,7 +57,7 @@ export class PrismaOrderRepository extends OrderRepository {
             orderId: data.id,
             productId: line.productId,
             productName: line.productName,
-            unitPriceCents: line.unitPriceCents,
+            unitPrice: line.unitPrice,
             quantity: line.quantity,
           })),
         }),
